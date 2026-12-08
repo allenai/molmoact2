@@ -195,6 +195,7 @@ Useful flags (both servers):
 - `--dtype bfloat16|float16|float32` — default `bfloat16`. The DROID model card uses `float32` (~88 GB), which only fits on ~96 GB of free VRAM. The YAM model card reports `float32` at ~26 GB (fits on a single A6000), `bfloat16` under 16 GB. `bfloat16` is the safe default for both.
 - `--device cuda:0`
 - `--cuda-graph` — enables CUDA-graph capture for the action expert (~2× faster per call, ~2 GB extra VRAM). Disabled by default so the server coexists with other GPU workloads.
+- `--backend hf|duort` — default `hf`. Passing `--backend duort` (install into `.venv` via `uv pip install --no-build-isolation "git+https://github.com/duort-project/duort.git"`) runs both the VLM and flow-matching action expert via [DuoRT](https://github.com/duort-project/duort) CUDA graphs without patching cached `transformers` modules, supporting `--fast-precision bf16|fp8` and `--async-slow`.
 - `--no-warmup` — skip the dummy forward pass at startup.
 
 #### bf16 patches

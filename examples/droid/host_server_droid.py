@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import sys
 import threading
 import time
 from typing import Any
@@ -118,14 +119,18 @@ def _patch_modeling_for_bf16(local_dir: str) -> None:
 class Policy:
     """Holds the loaded model + processor and serializes inference calls."""
 
+    backend = "hf"
+
     def __init__(
         self,
         repo_id: str,
         device: str,
         dtype: torch.dtype,
         enable_cuda_graph: bool = False,
+        num_steps: int = DEFAULT_NUM_STEPS,
     ) -> None:
         self.default_cuda_graph = enable_cuda_graph
+        self.default_num_steps = int(num_steps)
         # The MolmoAct2 model code reads `norm_stats.json` from
         # `config._name_or_path`. Loading by repo id makes that a non-path
         # string, so `predict_action` fails at runtime. Resolve the local
@@ -178,9 +183,16 @@ class Policy:
             return out
 
         self.model._move_inputs_to_device = _move_and_cast
+        self.dtype = target_dtype
         # Coarse lock: real-robot clients poll at ~5 Hz, and CUDA graphs in the
         # action expert are not safe under concurrent calls.
         self._lock = threading.Lock()
+
+    def reset(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
 
     @torch.inference_mode()
     def predict(
@@ -241,8 +253,9 @@ def build_app(policy: Policy) -> FastAPI:
                 "status": "ok",
                 "repo_id": REPO_ID,
                 "norm_tag": NORM_TAG,
+                "backend": policy.backend,
                 "device": policy.device,
-                "dtype": str(policy.model.dtype),
+                "dtype": str(policy.dtype),
             }
         )
 
@@ -266,10 +279,12 @@ def build_app(policy: Policy) -> FastAPI:
         except KeyError as e:
             return _error_response(400, f"missing required field: {e}")
 
-        num_steps = int(payload.get("num_steps", DEFAULT_NUM_STEPS))
+        num_steps = int(payload.get("num_steps", policy.default_num_steps))
         enable_cuda_graph = bool(
             payload.get("enable_cuda_graph", policy.default_cuda_graph)
         )
+        if payload.get("reset"):
+            policy.reset()
 
         t0 = time.perf_counter()
         try:
@@ -310,26 +325,50 @@ def warmup(policy: Policy) -> None:
             wrist_cam=dummy_img,
             instruction="warmup",
             state=dummy_state,
-            num_steps=DEFAULT_NUM_STEPS,
+            num_steps=policy.default_num_steps,
             enable_cuda_graph=policy.default_cuda_graph,
         )
+        policy.reset()
     except Exception:  # noqa: BLE001
         log.exception("warmup inference failed (server will still start)")
         return
     log.info("Warmup OK (%.1f ms)", (time.perf_counter() - t0) * 1000.0)
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="MolmoAct2-DROID inference server")
     p.add_argument("--host", default="0.0.0.0", help="bind address (default: 0.0.0.0)")
     p.add_argument("--port", type=int, default=8000, help="bind port (default: 8000)")
     p.add_argument("--repo-id", default=REPO_ID, help=f"HF repo id (default: {REPO_ID})")
+    p.add_argument(
+        "--backend",
+        default="hf",
+        choices=["hf", "duort"],
+        help="inference backend (default: hf)",
+    )
     p.add_argument("--device", default="cuda:0", help="torch device (default: cuda:0)")
     p.add_argument(
         "--dtype",
         default="bfloat16",
         choices=["bfloat16", "float16", "float32"],
-        help="model dtype (default: bfloat16)",
+        help="model dtype for --backend hf (default: bfloat16)",
+    )
+    p.add_argument(
+        "--num-steps",
+        type=int,
+        default=DEFAULT_NUM_STEPS,
+        help=f"default flow-matching steps (default: {DEFAULT_NUM_STEPS})",
+    )
+    p.add_argument(
+        "--fast-precision",
+        default="bf16",
+        choices=["bf16", "fp8"],
+        help="action-expert precision for --backend duort (default: bf16)",
+    )
+    p.add_argument(
+        "--async-slow",
+        action="store_true",
+        help="run DuoRT VLM updates asynchronously when --backend duort",
     )
     p.add_argument("--no-warmup", action="store_true", help="skip warmup pass")
     p.add_argument(
@@ -337,26 +376,49 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="enable CUDA graph capture for action expert (faster but ~2 GB more VRAM)",
     )
-    return p.parse_args()
+    args = p.parse_args(argv)
+    if args.num_steps < 1:
+        p.error("--num-steps must be >= 1")
+    if args.backend == "duort" and args.dtype != "bfloat16":
+        p.error("--dtype only applies to --backend hf; use --fast-precision {bf16,fp8} with --backend duort")
+    if args.backend != "duort" and (args.fast_precision != "bf16" or args.async_slow):
+        p.error("--fast-precision and --async-slow require --backend duort")
+    return args
 
 
 def main() -> None:
     args = parse_args()
-    dtype = {
-        "bfloat16": torch.bfloat16,
-        "float16": torch.float16,
-        "float32": torch.float32,
-    }[args.dtype]
 
     # hf-transfer accelerates downloads but is harmless when files are cached.
     os.environ.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "1")
 
-    policy = Policy(
-        repo_id=args.repo_id,
-        device=args.device,
-        dtype=dtype,
-        enable_cuda_graph=args.cuda_graph,
-    )
+    if args.backend == "duort":
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from examples.duort_backend import DuoRTDroidPolicy
+
+        policy: Any = DuoRTDroidPolicy(
+            repo_id=args.repo_id,
+            norm_tag=NORM_TAG,
+            device=args.device,
+            num_steps=args.num_steps,
+            fast_precision=args.fast_precision,
+            async_slow=args.async_slow,
+        )
+    else:
+        dtype = {
+            "bfloat16": torch.bfloat16,
+            "float16": torch.float16,
+            "float32": torch.float32,
+        }[args.dtype]
+        policy = Policy(
+            repo_id=args.repo_id,
+            device=args.device,
+            dtype=dtype,
+            enable_cuda_graph=args.cuda_graph,
+            num_steps=args.num_steps,
+        )
     if not args.no_warmup:
         warmup(policy)
 
@@ -365,7 +427,10 @@ def main() -> None:
     import uvicorn
 
     log.info("Listening on %s:%d", args.host, args.port)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    try:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    finally:
+        policy.close()
 
 
 if __name__ == "__main__":
