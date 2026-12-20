@@ -47,7 +47,7 @@ MolmoAct2 is Ai2's open family of action reasoning models for robot control and 
 - **[2026/05/17]** 🔥 We have released FastAPI inference servers for MolmoAct2 using DROID and YAM setups at [**Inference Servers**](#5-inference-servers) (implemented by [Jie Wang](https://github.com/Everloom-129)).
 - **[2026/05/14]** 🔥 We have released MolmoAct2 lerobot workflow for fine-tuning and inference. [**Check it out**](https://github.com/allenai/lerobot/tree/molmoact2-policy). 
 - **[2025/05/06]** 🔥 Detail implementation and setup for Franka, SO-100/101, and bimanual YAM have been released at  [**Real-world Deployment**](#4-real-world-deployment).
-- **[2026/05/05] 🔥 [MolmoAct2]([https://huggingface.co/collections/allenai/molmoact-689697591a3936fba38174d7](https://allenai.org/blog/molmoact2))** has been released!
+- **[2026/05/05] 🔥 [MolmoAct2](https://allenai.org/blog/molmoact2)** has been released!
 
 
 ## Intel XPU Support
