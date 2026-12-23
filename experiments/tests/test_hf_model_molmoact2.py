@@ -457,6 +457,31 @@ def test_robot_stats_match_robot_processor():
     assert hf_stats.get_n_action_steps("toy") == 2
 
 
+@pytest.mark.parametrize("norm_mode", ["mean_std", "min_max", "q01_q99", "q10_q90"])
+def test_unnormalize_bf16_action_keeps_float32_precision(norm_mode):
+    # Joint angles in degrees: bfloat16 can only represent steps of 1 above 128.
+    low, high = [-180.0, 0.0], [180.0, 200.0]
+    stats = {
+        "mean": [0.0, 100.0],
+        "std": [180.0, 100.0],
+        "min": low,
+        "max": high,
+        "q01": low,
+        "q99": high,
+        "q10": low,
+        "q90": high,
+    }
+    robot_stats = _RobotStats(
+        {"norm_mode": norm_mode, "metadata_by_tag": {"toy": {"action_stats": stats}}}
+    )
+    action = torch.tensor([[[0.80078125, 0.40234375]]], dtype=torch.bfloat16)
+
+    unnormalized = robot_stats.unnormalize_action(action, "toy")
+
+    assert unnormalized.dtype == torch.float32
+    torch.testing.assert_close(unnormalized, torch.tensor([[[144.140625, 140.234375]]]))
+
+
 def test_robot_stats_downloads_for_repo_id_name_or_path(monkeypatch, tmp_path):
     stats_path = tmp_path / "norm_stats.json"
     stats_path.write_text(json.dumps(_stats_payload()), encoding="utf-8")

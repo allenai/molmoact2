@@ -1060,7 +1060,8 @@ class _FeatureNormalizer:
         if self.mask is not None:
             out = np.where(self.mask, out, arr)
         if torch.is_tensor(x):
-            return torch.as_tensor(out, device=x.device, dtype=x.dtype)
+            # Not x.dtype: bf16 would round physical units, e.g. degrees to steps of 1 above 128.
+            return torch.as_tensor(out, device=x.device, dtype=torch.float32)
         return out
 
 
