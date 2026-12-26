@@ -335,6 +335,8 @@ For depth-reasoning fine-tuning, start from `allenai/MolmoAct2-Think` and add:
 --num_depth_tokens=128 \
 --num_depth_tokens_per_image=100 \
 --depth_code_input_noise_rate=0.1 \
+--action_expert_depth_gate=true \
+--action_expert_depth_gate_per_layer=true \
 --style_robot_action=1.0 \
 --style_robot_depth=0.0 \
 --style_robot_depth_action=1.0
@@ -585,6 +587,8 @@ HF_ACCESS_TOKEN="${HF_ACCESS_TOKEN:-}" WANDB_API_KEY="${WANDB_API_KEY:-}" torchr
   --enable_depth_reasoning=true \
   --num_depth_tokens_per_image=100 \
   --depth_code_input_noise_rate=0.1 \
+  --action_expert_depth_gate=true \
+  --action_expert_depth_gate_per_layer=true \
   --style_robot_action=1.0 \
   --style_robot_depth=0.0 \
   --style_robot_depth_action=1.0
