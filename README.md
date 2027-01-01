@@ -133,6 +133,16 @@ Implementation code for setting up, data collection, and inference for Bimanual 
 
 Standardize evaluation implementation for zero-shot by Cortex AI [here](https://gist.github.com/SuveenE/6bc2b822ac44807565729c2b0ebb1cb2)
 
+#### Task-specific YAM checkpoints
+
+[![MolmoAct2 on RoboColosseum YAM, 49.6% success after fine-tuning](https://img.shields.io/badge/RoboColosseum%20%C2%B7%20YAM-49.6%25%20success-A43F75)](https://physicalysis.com/tools/robocolosseum?arm=yam&model=molmoact2)
+
+RoboColosseum fine-tuned MolmoAct2 separately for five YAM tasks. These checkpoints completed **62 of 125 trials** in total ([Table 2](https://arxiv.org/html/2611.02497v1#S4.T2)).
+
+The [training launcher](https://github.com/RoboColosseum/robocolosseum-finetune-yam/blob/ed7733fc5392801f83e30432e63182769d177e44/configs/molmoact2/train.py) registers a `yam` data mixture before calling `train_lerobot.py`. For an example, compare the [dustpan checkpoint](https://huggingface.co/RoboColosseum/yam-dustpan-molmoact2/tree/864799c434696416e53f7c7151f7bef7fcc9fabf) with its [25 trial scores](https://huggingface.co/datasets/RoboColosseum/RoboColosseum-25K/blob/92ce78c1e34068547a8a7759736671081373316b/fine-tune/bimanual-yam-dustpan-molmoact2-evals/20260927_211239_MolmoAct2_TASK1/episode_logs.json).
+
+[Inspect the 23 successful dustpan trials and 2 misses on Physicalysis](https://physicalysis.com/tools/robocolosseum?arm=yam&model=molmoact2&task=dustpan).
+
 ### Franka Setup
 
 For the Franka setup, we recommend following the official [DROID implementation](https://github.com/droid-dataset/droid) for best results.
